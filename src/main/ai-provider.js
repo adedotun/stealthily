@@ -152,7 +152,7 @@ async function readSSE(r, onJson) {
 }
 
 // ── Chat: non-streaming ──────────────────────────────────────────────────────
-async function chatComplete(settings, { messages, model, systemPrompt, maxTokens }) {
+async function chatComplete(settings, { messages, model, systemPrompt, maxTokens, signal }) {
   const p = activeProvider(settings);
   const key = requireKey(settings, p);
   const m = resolveModel(settings, model);
@@ -164,6 +164,7 @@ async function chatComplete(settings, { messages, model, systemPrompt, maxTokens
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model: m, max_tokens: max, messages: toOpenAIMessages(messages, system) }),
+      signal,
     });
     if (!r.ok) throw await httpError(r);
     const j = await r.json();
@@ -178,6 +179,7 @@ async function chatComplete(settings, { messages, model, systemPrompt, maxTokens
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify(toGeminiBody(messages, system, max)),
+      signal,
     });
     if (!r.ok) throw await httpError(r);
     const j = await r.json();
@@ -190,7 +192,7 @@ async function chatComplete(settings, { messages, model, systemPrompt, maxTokens
 }
 
 // ── Chat: streaming (onDelta receives answer text chunks) ────────────────────
-async function chatStream(settings, { messages, model, systemPrompt, maxTokens }, onDelta) {
+async function chatStream(settings, { messages, model, systemPrompt, maxTokens, signal }, onDelta) {
   const p = activeProvider(settings);
   const key = requireKey(settings, p);
   const m = resolveModel(settings, model);
@@ -203,6 +205,7 @@ async function chatStream(settings, { messages, model, systemPrompt, maxTokens }
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model: m, max_tokens: max, stream: true, messages: toOpenAIMessages(messages, system) }),
+      signal,
     });
     if (!r.ok) throw await httpError(r);
     await readSSE(r, (ev) => {
@@ -217,6 +220,7 @@ async function chatStream(settings, { messages, model, systemPrompt, maxTokens }
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify(toGeminiBody(messages, system, max)),
+      signal,
     });
     if (!r.ok) throw await httpError(r);
     await readSSE(r, (ev) => {

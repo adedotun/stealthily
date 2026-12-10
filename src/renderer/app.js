@@ -830,6 +830,7 @@ function applySettings(s) {
   // Device dropdowns are populated async by populateAudioDevices();
   // apply the saved picks once options exist.
   if (s.youDeviceId)  sid('s-you-device').value  = s.youDeviceId;
+  syncDepthSeg();
   updatePills();
   checkAIConnection();
   populateModels();
@@ -871,6 +872,7 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     codeOnlyMode: document.getElementById('t-codeonly').classList.contains('on'),
     autoCollapse: document.getElementById('t-autocollapse').classList.contains('on'),
     fadeWhenIdle: document.getElementById('t-fade').classList.contains('on'),
+    answerDepth: (state.settings && state.settings.answerDepth) || 'standard',
   };
   await window.ghostmind.saveSettings(s);
   state.settings = s;
@@ -879,6 +881,26 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
   setStatus((prov === 'custom' ? !!s.baseUrl : !!keyVal) ? 'ready' : 'offline');
   addMsg('system', '✓ Settings saved');
   switchTab('chat');
+});
+
+// v3.15 answer depth: segmented control beside the Ask row. Applies
+// from the next answer and persists immediately.
+function syncDepthSeg() {
+  const cur = (state.settings && state.settings.answerDepth) || 'standard';
+  document.querySelectorAll('#depth-seg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.depth === cur);
+  });
+}
+document.querySelectorAll('#depth-seg button').forEach(b => {
+  b.addEventListener('click', async () => {
+    const depth = b.dataset.depth;
+    if (state.settings) state.settings.answerDepth = depth;
+    syncDepthSeg();
+    try {
+      const cur = await window.ghostmind.getSettings();
+      await window.ghostmind.saveSettings({ ...cur, answerDepth: depth });
+    } catch (_) {}
+  });
 });
 
 // Theme picker previews live; it is persisted by Save Settings.
@@ -959,6 +981,27 @@ function addMsg(role, content, imgB64, isCopilot = false, usageStats = null) {
   }
   el.innerHTML = inner;
 
+  // v3.15: follow-up chips under each completed chat answer — one tap
+  // sends the follow-up in the same session.
+  if (role === 'ai' && !isCopilot) {
+    const chips = document.createElement('div');
+    chips.className = 'follow-chips';
+    const followUps = [
+      ['Shorter', 'Make that shorter — same answer, tighter.'],
+      ['Give an example', 'Give a concrete example of that.'],
+      ['More technical', 'Go more technical on that — implementation detail.'],
+      ['What would you do differently?', 'What would you do differently, and why?'],
+    ];
+    for (const [label, prompt] of followUps) {
+      const b = document.createElement('button');
+      b.className = 'fchip';
+      b.textContent = label;
+      b.addEventListener('click', () => { if (!state.isThinking) askAI(prompt); });
+      chips.appendChild(b);
+    }
+    el.appendChild(chips);
+  }
+
   const msgs = document.getElementById('messages');
   msgs.appendChild(el);
   msgs.scrollTop = msgs.scrollHeight;
@@ -972,7 +1015,7 @@ function addTyping() {
   const el  = document.createElement('div');
   el.id     = 'typing-el';
   el.className = 'msg ai';
-  el.innerHTML = '<div class="bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div>';
+  el.innerHTML = '<div class="bubble"><div class="skeleton-line" style="width:92%"></div><div class="skeleton-line" style="width:78%"></div><div class="skeleton-line" style="width:55%"></div></div>';
   document.getElementById('messages').appendChild(el);
   document.getElementById('messages').scrollTop = 99999;
   return el;
@@ -995,15 +1038,33 @@ window.ghostmind.on('ai-stream-chunk', ({ requestId, text }) => {
   activeStream.full += text;
   activeStream.render();
 });
-window.ghostmind.on('ai-stream-done', ({ requestId, text }) => {
+window.ghostmind.on('ai-stream-done', ({ requestId, text, stopped }) => {
   if (!activeStream || activeStream.requestId !== requestId) return;
   const s = activeStream; activeStream = null;
-  s.resolve(text || s.full);
+  hideStopBtn();
+  s.resolve({ text: text || s.full, stopped: !!stopped });
 });
 window.ghostmind.on('ai-stream-error', ({ requestId, message }) => {
   if (!activeStream || activeStream.requestId !== requestId) return;
   const s = activeStream; activeStream = null;
+  hideStopBtn();
   s.reject(new Error(message || 'Stream failed'));
+});
+
+// v3.15 stop generation: visible only while an answer streams.
+function showStopBtn() {
+  const b = document.getElementById('stop-btn');
+  if (b) { b.style.display = ''; b.disabled = false; b.textContent = 'Stop'; }
+}
+function hideStopBtn() {
+  const b = document.getElementById('stop-btn');
+  if (b) b.style.display = 'none';
+}
+document.getElementById('stop-btn')?.addEventListener('click', async (e) => {
+  if (!activeStream) return;
+  e.currentTarget.disabled = true;
+  e.currentTarget.textContent = 'Stopping…';
+  try { await window.ghostmind.stopAIRequest(activeStream.requestId); } catch (_) {}
 });
 
 function streamAIRequest(payload, typingEl) {
@@ -1024,8 +1085,10 @@ function streamAIRequest(payload, typingEl) {
         });
       },
     };
+    showStopBtn();
     window.ghostmind.sendAIRequestStream({ requestId, ...payload }).catch((e) => {
       if (activeStream && activeStream.requestId === requestId) activeStream = null;
+      hideStopBtn();
       reject(e);
     });
   });
@@ -1080,13 +1143,17 @@ async function askAI(userText, imgB64, apiTextOverride) {
 
   try {
     // Streamed (v3.3): the answer types itself into the typing bubble.
-    const text = await streamAIRequest({
+    const result = await streamAIRequest({
       messages: apiMessages,
       model: gmModelFor(gmProvider()),
       systemPrompt: (state.settings.systemPrompt || 'You are Hush!, an invisible AI copilot. Lead with the answer, keep it tight and scannable, no preamble.') + (state.settings.codeOnlyMode ? CODE_ONLY_SUFFIX : ''),
-      maxTokens: 2048
+      maxTokens: 2048,
+      applyDepth: true
     }, typingEl);
     typingEl.remove();
+    const text = result.stopped
+      ? (result.text ? result.text + '\n\n_(stopped)_' : '_(stopped)_')
+      : result.text;
 
     addMsg('ai', text, null, false, null);
     // Update state messages correctly

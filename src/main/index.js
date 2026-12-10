@@ -85,6 +85,30 @@ function withJobContext(system) {
   } catch (_) { return system; }
 }
 
+// v3.15 answer depth: a per-user preset appended to the system prompt of
+// chat answers (the renderer flags those requests with applyDepth, so
+// snipe actions and copilot auto-answers keep their own tight prompts).
+// Standard adds nothing — behaviour is byte-for-byte as before.
+function withAnswerDepth(system, settings) {
+  const depth = settings && settings.answerDepth;
+  if (depth === 'short') {
+    return system + '\n\nANSWER DEPTH: SHORT. Reply in 1-3 sentences. Direct answer first, no preamble, no bullets unless the answer is a list by nature.';
+  }
+  if (depth === 'deep') {
+    return system + '\n\nANSWER DEPTH: DEEP. Give a thorough answer: the direct answer first, then the reasoning behind it, then one concrete example. Stay scannable — short paragraphs or tight bullets.';
+  }
+  return system;
+}
+
+// v3.15 stop generation: in-flight streams by requestId, abortable from
+// the renderer. Aborting keeps whatever partial text already arrived.
+const activeStreams = new Map();
+ipcMain.handle('stop-ai-request', (_, { requestId }) => {
+  const ctl = activeStreams.get(requestId);
+  if (ctl) { try { ctl.abort(); } catch (_) {} }
+  return { ok: !!ctl };
+});
+
 let mainWindow   = null;
 let isVisible    = true;
 let clickThrough = false;
@@ -149,6 +173,7 @@ function loadSettings() {
     theme: 'obsidian',
     opacity: 0.97,
     fadeWhenIdle: false,
+    answerDepth: 'standard',
     position: 'bottom-right',
   };
 
@@ -1065,11 +1090,13 @@ ipcMain.handle('get-platform', () => ({
   version: os.release(),
 }));
 
-ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, maxTokens }) => {
+ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, maxTokens, applyDepth }) => {
   const settings = loadSettings();
   // v3.12: non-Anthropic providers go through the provider layer; the
   // Anthropic path below is unchanged.
-  const system = withJobContext(systemPrompt || settings.systemPrompt || '');
+  const system = applyDepth
+    ? withAnswerDepth(withJobContext(systemPrompt || settings.systemPrompt || ''), settings)
+    : withJobContext(systemPrompt || settings.systemPrompt || '');
   if (aiProvider.activeProvider(settings) !== 'anthropic') {
     return await aiProvider.chatComplete(settings, { messages, model, systemPrompt: system, maxTokens });
   }
@@ -1181,19 +1208,26 @@ ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, max
 // second instead of after the full response completes. Completion and
 // failure arrive as 'ai-stream-done' / 'ai-stream-error' with the same
 // requestId. Thinking deltas are skipped — only answer text is streamed.
-ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, model, systemPrompt, maxTokens }) => {
+ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, model, systemPrompt, maxTokens, applyDepth }) => {
   const settings = loadSettings();
   const sender = event.sender;
   const send = (ch, payload) => { try { if (!sender.isDestroyed()) sender.send(ch, payload); } catch (_) {} };
+  const controller = new AbortController();
+  if (requestId) activeStreams.set(requestId, controller);
+  const finishStream = () => { if (requestId) activeStreams.delete(requestId); };
   // v3.12: non-Anthropic providers stream through the provider layer.
-  const systemWithContext = withJobContext(systemPrompt || settings.systemPrompt || '');
+  const systemWithContext = applyDepth
+    ? withAnswerDepth(withJobContext(systemPrompt || settings.systemPrompt || ''), settings)
+    : withJobContext(systemPrompt || settings.systemPrompt || '');
   if (aiProvider.activeProvider(settings) !== 'anthropic') {
+    let partial = '';
     try {
-      const full = await aiProvider.chatStream(settings, { messages, model, systemPrompt: systemWithContext, maxTokens }, (text) => send('ai-stream-chunk', { requestId, text }));
+      const full = await aiProvider.chatStream(settings, { messages, model, systemPrompt: systemWithContext, maxTokens, signal: controller.signal }, (text) => { partial += text; send('ai-stream-chunk', { requestId, text }); });
       send('ai-stream-done', { requestId, text: full });
     } catch (e) {
-      send('ai-stream-error', { requestId, message: e.message });
-    }
+      if (controller.signal.aborted) send('ai-stream-done', { requestId, text: partial, stopped: true });
+      else send('ai-stream-error', { requestId, message: e.message });
+    } finally { finishStream(); }
     return;
   }
   if (!settings.apiKey) {
@@ -1222,6 +1256,7 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(requestBody),
+      signal: controller.signal,
     });
     if (!r.ok) {
       const errorText = await r.text();
@@ -1236,7 +1271,14 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
     let buf = '';
     let full = '';
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (e) {
+        e.partial = full; // stop generation keeps what already arrived
+        throw e;
+      }
+      const { done, value } = chunk;
       if (done) break;
       buf += decoder.decode(value, { stream: true });
       let idx;
@@ -1262,6 +1304,11 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
     const full = await attempt(requestModel);
     send('ai-stream-done', { requestId, text: full });
   } catch (e) {
+    if (controller.signal.aborted) {
+      send('ai-stream-done', { requestId, text: e.partial || '', stopped: true });
+      finishStream();
+      return;
+    }
     if (e.status === 400 && requestBody.thinking && /thinking/i.test(e.message || '')) {
       // This model rejects our thinking value — drop it and retry once.
       delete requestBody.thinking;
@@ -1269,8 +1316,9 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
         const full = await attempt(requestModel);
         send('ai-stream-done', { requestId, text: full });
       } catch (e3) {
-        send('ai-stream-error', { requestId, message: e3.message });
-      }
+        if (controller.signal.aborted) send('ai-stream-done', { requestId, text: e3.partial || '', stopped: true });
+        else send('ai-stream-error', { requestId, message: e3.message });
+      } finally { finishStream(); }
       return;
     }
     if (e.status === 404 && requestModel !== 'claude-sonnet-5-5') {
@@ -1279,12 +1327,13 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
         send('ai-stream-done', { requestId, text: full });
         return;
       } catch (e2) {
-        send('ai-stream-error', { requestId, message: e2.message });
+        if (controller.signal.aborted) send('ai-stream-done', { requestId, text: e2.partial || '', stopped: true });
+        else send('ai-stream-error', { requestId, message: e2.message });
         return;
-      }
+      } finally { finishStream(); }
     }
     send('ai-stream-error', { requestId, message: e.message });
-  }
+  } finally { finishStream(); }
 });
 
 // ─── v3.4 RELIABILITY: probe, model list, diagnostics, export ───────────────

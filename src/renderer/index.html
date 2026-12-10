@@ -1298,6 +1298,45 @@ body.collapsed #titlebar #tabbar { display: none !important; }
 }
 body.click-through #titlebar { outline: 1px dashed var(--amber); outline-offset: -1px; }
 
+
+/* v3.15 answers: depth preset, follow-up chips, stop, skeleton */
+#depth-row {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 2px 2px 6px;
+}
+#depth-label { font-size: 10.5px; color: var(--muted2); letter-spacing: 0.4px; }
+#depth-seg {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--bg3); border: 1px solid var(--line); border-radius: 999px;
+}
+#depth-seg button {
+  border: none; background: transparent; color: var(--muted2);
+  font-family: var(--font-ui); font-size: 11px; font-weight: 600;
+  padding: 3px 11px; border-radius: 999px; cursor: pointer;
+}
+#depth-seg button.on { background: var(--cb, #2f6bff); color: #fff; }
+body.collapsed #depth-row { display: none !important; }
+#stop-btn {
+  border: 1px solid rgba(255,68,102,0.45); background: rgba(255,68,102,0.12);
+  color: #ff8098; border-radius: 999px; padding: 6px 14px;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 600; cursor: pointer;
+  flex: none;
+}
+#stop-btn:disabled { opacity: 0.55; cursor: default; }
+.follow-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fchip {
+  border: 1px solid var(--line2); background: var(--bg3); color: var(--text-dim);
+  border-radius: 999px; padding: 4px 11px; font-family: var(--font-ui);
+  font-size: 11.5px; cursor: pointer;
+}
+.fchip:hover { border-color: var(--acid); color: var(--text); }
+.skeleton-line {
+  height: 11px; border-radius: 6px; margin: 7px 0;
+  background: linear-gradient(90deg, var(--bg3) 25%, var(--bg4) 50%, var(--bg3) 75%);
+  background-size: 200% 100%; animation: gmShimmer 1.4s infinite;
+}
+@keyframes gmShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
 </style>
 </head>
 <body>
@@ -1406,12 +1445,21 @@ body.click-through #titlebar { outline: 1px dashed var(--amber); outline-offset:
         </div>
       </div>
     </div>
+    <div id="depth-row">
+      <span id="depth-label">Depth</span>
+      <div id="depth-seg" role="group" aria-label="Answer depth">
+        <button data-depth="short">Short</button>
+        <button data-depth="standard" class="on">Standard</button>
+        <button data-depth="deep">Deep</button>
+      </div>
+    </div>
     <div id="input-row">
       <textarea id="chat-input" placeholder="Ask anything… (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
       <button id="qa-full-btn" title="Capture the FULL screen into a question (Ctrl+Shift+F)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Quick Answer</span></button>
       <button class="input-btn" id="mic-btn" title="Voice input">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
       </button>
+      <button id="stop-btn" style="display:none" title="Stop generating">Stop</button>
       <button class="input-btn" id="send-btn">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         <span>Submit</span>
