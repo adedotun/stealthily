@@ -174,6 +174,7 @@ function loadSettings() {
     opacity: 0.97,
     fadeWhenIdle: false,
     answerDepth: 'standard',
+    clipboardWatcher: true,
     position: 'bottom-right',
   };
 
@@ -1001,6 +1002,8 @@ ipcMain.handle('get-settings', () => loadSettings());
 
 ipcMain.handle('save-settings', (_, settings) => {
   saveSettings(settings);
+  // v3.15: hotkey edits (recorder) take effect immediately, no restart.
+  try { registerHotkeys(); } catch (e) { safeLog('registerHotkeys after save failed:', e.message); }
   stopScreenWatcher();
   if (settings.proactiveMode && settings.watchInterval > 0) {
     startScreenWatcher(settings.watchInterval);

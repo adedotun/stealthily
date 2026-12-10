@@ -1337,6 +1337,22 @@ body.collapsed #depth-row { display: none !important; }
 }
 @keyframes gmShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
+
+/* v3.15 settings: saved indicator, hotkey recorder, warmup status */
+#settings-saved {
+  text-align: center; font-size: 11.5px; color: var(--acid);
+  min-height: 16px; margin-top: 6px; opacity: 0; transition: opacity 0.25s;
+}
+#settings-saved.show { opacity: 1; }
+.hotkey-recorder { cursor: pointer; font-family: var(--font-mono); }
+.hotkey-recorder.recording { border-color: var(--acid) !important; color: var(--acid); }
+#warmup-status {
+  font-size: 11.5px; color: var(--text-dim); padding: 2px 9px 8px;
+  display: flex; align-items: center; gap: 7px;
+}
+#warmup-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; animation: pillpulse 1.2s ease-in-out infinite; }
+#warmup-status.ready .dot { background: var(--acid); animation: none; }
+
 </style>
 </head>
 <body>
@@ -1401,6 +1417,7 @@ body.collapsed #depth-row { display: none !important; }
       <span class="pill" id="pill-call"><span class="dot"></span>Call audio</span>
       <span class="pill" id="pill-ai"><span class="dot"></span>AI connected</span>
     </div>
+    <div id="warmup-status" style="display:none"></div>
     <div class="pop-actions">
       <button class="pop-row" id="snipe-hotkey-btn" title="Snipe screen region (Ctrl+Shift+S)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg><span>Snipe region</span></button>
       <button class="pop-row" id="collapse-btn" title="Collapse to just the bar"><span id="collapse-caret"></span><span>Collapse</span></button>
@@ -1527,6 +1544,7 @@ body.collapsed #depth-row { display: none !important; }
           </ol>
           There's nothing to install or route for call audio — Hush! hears whatever your Mac plays. Just pick your microphone in <strong>Settings → Transcription</strong>.
           <button class="snipe-btn" id="local-transcription-toggle-btn" style="margin-top:10px; color:var(--acid);"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg><span>Start Transcription</span></button>
+          <div id="warmup-status-audio" style="display:none; font-size:11px; color:var(--muted2); margin-top:8px;"></div>
         </div>
       </div>
       <div id="audio-waveform-big" style="height:60px;background:var(--bg2);border-radius:var(--radius);border:1px solid var(--line);overflow:hidden;display:none;">
@@ -1687,11 +1705,11 @@ body.collapsed #depth-row { display: none !important; }
         <div class="setting-section-title">Hotkeys</div>
         <div class="setting-row">
           <label>Toggle Visibility</label>
-          <input type="text" id="s-hotkey" placeholder="CommandOrControl+Shift+G">
+          <input type="text" id="s-hotkey" class="hotkey-recorder" readonly title="Click, then press the key combination. Esc cancels, Delete resets to default." placeholder="Click to record">
         </div>
         <div class="setting-row">
           <label>Snipe Screen</label>
-          <input type="text" id="s-snipe-hotkey" placeholder="CommandOrControl+Shift+S">
+          <input type="text" id="s-snipe-hotkey" class="hotkey-recorder" readonly title="Click, then press the key combination. Esc cancels, Delete resets to default." placeholder="Click to record">
         </div>
         <div class="setting-row">
           <button class="snipe-btn" id="shortcuts-open-btn"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg><span>View all shortcuts</span></button>
@@ -1774,7 +1792,8 @@ body.collapsed #depth-row { display: none !important; }
           In dev mode, enable <strong style="color:var(--text-dim);">Electron</strong> (not Hush!). Restart after granting.
         </div>
       </div>
-      <button class="save-btn" id="save-settings-btn">SAVE SETTINGS</button>
+      <button class="save-btn" id="save-settings-btn">SAVE KEYS &amp; PROMPT</button>
+      <div id="settings-saved" aria-live="polite"></div>
       <div style="text-align:center; margin-top:4px;">
         <button class="snipe-btn" id="quit-btn" style="color:#ff5d73;">⏻ Quit Hush! (Ctrl+Q)</button>
       </div>

@@ -797,8 +797,8 @@ function applySettings(s) {
   sid('s-localmodel').value = s.localModel || 'base.en';
   sid('s-model').value     = gmModelFor(s.provider || 'anthropic') || 'claude-sonnet-5-5';
   sid('s-system').value    = s.systemPrompt || '';
-  sid('s-hotkey').value    = s.hotkey    || 'CommandOrControl+Shift+G';
-  sid('s-snipe-hotkey').value = s.snipeHotkey || 'CommandOrControl+Shift+S';
+  setHotkeyField(sid('s-hotkey'), s.hotkey || 'CommandOrControl+Shift+G');
+  setHotkeyField(sid('s-snipe-hotkey'), s.snipeHotkey || 'CommandOrControl+Shift+S');
   sid('s-watch').value     = s.watchInterval || 0;
   sid('s-position').value  = s.position  || 'bottom-right';
   sid('s-opacity').value   = s.opacity   || 0.97;
@@ -826,6 +826,9 @@ function applySettings(s) {
 
   if (s.fadeWhenIdle) document.getElementById('t-fade').classList.add('on');
   else document.getElementById('t-fade').classList.remove('on');
+
+  if (s.clipboardWatcher !== false) document.getElementById('t-clipboard').classList.add('on');
+  else document.getElementById('t-clipboard').classList.remove('on');
 
   // Device dropdowns are populated async by populateAudioDevices();
   // apply the saved picks once options exist.
@@ -856,8 +859,8 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     youDeviceId:   document.getElementById('s-you-device').value,
     model:         prov === 'anthropic' ? modelVal : ((state.settings && state.settings.model) || 'claude-sonnet-5-5'),
     systemPrompt:  document.getElementById('s-system').value.trim(),
-    hotkey:        document.getElementById('s-hotkey').value.trim(),
-    snipeHotkey:   document.getElementById('s-snipe-hotkey').value.trim(),
+    hotkey:        document.getElementById('s-hotkey').dataset.accel || 'CommandOrControl+Shift+G',
+    snipeHotkey:   document.getElementById('s-snipe-hotkey').dataset.accel || 'CommandOrControl+Shift+S',
     watchInterval: (() => {
       const v = parseInt(document.getElementById('s-watch').value) || 0;
       return v === 0 ? 0 : Math.max(30, v);
@@ -873,14 +876,14 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     autoCollapse: document.getElementById('t-autocollapse').classList.contains('on'),
     fadeWhenIdle: document.getElementById('t-fade').classList.contains('on'),
     answerDepth: (state.settings && state.settings.answerDepth) || 'standard',
+    clipboardWatcher: document.getElementById('t-clipboard').classList.contains('on'),
   };
   await window.ghostmind.saveSettings(s);
   state.settings = s;
   checkAIConnection(true);
   populateModels();
   setStatus((prov === 'custom' ? !!s.baseUrl : !!keyVal) ? 'ready' : 'offline');
-  addMsg('system', '✓ Settings saved');
-  switchTab('chat');
+  showSettingsSaved();
 });
 
 // v3.15 answer depth: segmented control beside the Ask row. Applies
@@ -912,9 +915,120 @@ document.getElementById('s-theme').addEventListener('change', (e) => {
 // added to the panel in v3.3 but never to the old hand-maintained list, so
 // the Deep Thinking switch was dead. Binding by class makes that class of
 // bug impossible for future toggles.)
+// v3.15: toggles auto-save — flipping one persists immediately, applies
+// its effect, and shows a brief Saved note. No Save button, no ejection
+// to the Chat tab. Text fields (keys, prompt) still save explicitly.
+const TOGGLE_KEYS = {
+  't-promptcaching': 'promptCaching',
+  't-deepthinking': 'deepThinking',
+  't-codeonly': 'codeOnlyMode',
+  't-copilot': 'copilotAutoAnswer',
+  't-clipboard': 'clipboardWatcher',
+  't-proactive': 'proactiveMode',
+  't-autocollapse': 'autoCollapse',
+  't-fade': 'fadeWhenIdle',
+};
+let _savedTimer = null;
+function showSettingsSaved() {
+  const el = document.getElementById('settings-saved');
+  if (!el) return;
+  el.textContent = 'Saved ✓';
+  el.classList.add('show');
+  clearTimeout(_savedTimer);
+  _savedTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+async function persistSetting(key, value) {
+  if (state.settings) state.settings[key] = value;
+  try {
+    const cur = await window.ghostmind.getSettings();
+    await window.ghostmind.saveSettings({ ...cur, [key]: value });
+    showSettingsSaved();
+  } catch (_) {}
+}
 document.querySelectorAll('#panel-settings .toggle').forEach(t => {
-  t.addEventListener('click', () => { t.classList.toggle('on'); });
+  t.addEventListener('click', () => {
+    t.classList.toggle('on');
+    const key = TOGGLE_KEYS[t.id];
+    if (!key) return;
+    const on = t.classList.contains('on');
+    // Immediate effects that can't wait for the next read of settings.
+    if (key === 'fadeWhenIdle' && !on) {
+      try { window.ghostmind.setWindowOpacity((state.settings && state.settings.opacity) || 0.97); } catch (_) {}
+    }
+    persistSetting(key, on);
+  });
 });
+
+// v3.15 hotkey recorder: click a field, press the combination. Stored as
+// an Electron accelerator in dataset.accel, displayed as symbols, saved
+// and re-registered live. Esc cancels; Delete/Backspace resets default.
+const HOTKEY_DEFAULTS = { 's-hotkey': 'CommandOrControl+Shift+G', 's-snipe-hotkey': 'CommandOrControl+Shift+S' };
+function accelToSymbols(accel) {
+  return String(accel || '')
+    .replace(/CommandOrControl/g, '⌘').replace(/Command/g, '⌘').replace(/Control/g, '⌃')
+    .replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '');
+}
+function setHotkeyField(input, accel) {
+  if (!input) return;
+  input.dataset.accel = accel;
+  input.value = accelToSymbols(accel);
+}
+document.querySelectorAll('.hotkey-recorder').forEach(input => {
+  input.addEventListener('click', () => {
+    if (input.classList.contains('recording')) return;
+    input.classList.add('recording');
+    const prev = input.dataset.accel || HOTKEY_DEFAULTS[input.id];
+    input.value = 'Press keys…';
+    const done = (accel) => {
+      input.classList.remove('recording');
+      document.removeEventListener('keydown', onKey, true);
+      setHotkeyField(input, accel);
+      input.blur();
+    };
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') { done(prev); return; }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        const def = HOTKEY_DEFAULTS[input.id];
+        done(def);
+        persistSetting(input.id === 's-hotkey' ? 'hotkey' : 'snipeHotkey', def);
+        return;
+      }
+      if (['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) return; // wait for the real key
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        input.value = 'Add ⌘, ⌃ or ⌥…';
+        return;
+      }
+      const parts = [];
+      if (e.metaKey || e.ctrlKey) parts.push('CommandOrControl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      let key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      if (key === ' ') key = 'Space';
+      parts.push(key);
+      const accel = parts.join('+');
+      done(accel);
+      persistSetting(input.id === 's-hotkey' ? 'hotkey' : 'snipeHotkey', accel);
+    };
+    document.addEventListener('keydown', onKey, true);
+  });
+});
+
+// v3.15 warmup status: visible in the status popover and the Audio panel
+// instead of silence while the Whisper model loads.
+function setWarmupStatus(text, ready) {
+  const pop = document.getElementById('warmup-status');
+  if (pop) {
+    pop.innerHTML = '<span class="dot"></span><span></span>';
+    pop.lastChild.textContent = text;
+    pop.classList.toggle('ready', !!ready);
+    pop.style.display = 'flex';
+    if (ready) setTimeout(() => { pop.style.display = 'none'; }, 5000);
+  }
+  const audio = document.getElementById('warmup-status-audio');
+  if (audio) { audio.textContent = text; audio.style.display = ''; }
+}
 
 // ─── STATUS ───────────────────────────────────────────────────────────────────
 function setStatus(s) {
@@ -1578,14 +1692,17 @@ async function prewarmTranscription() {
   if (_prewarmed) return;
   if ((state.settings.transcriptionMethod || 'local') !== 'local') return;
   _prewarmed = true;
+  setWarmupStatus('Warming up transcription…', false);
   try {
     const t0 = Date.now();
     await window.ghostmind.startLocalTranscription();
     const silence = float32ToWavBase64(new Float32Array(16000), 16000);
     await window.ghostmind.transcribeLocalSegment({ wavBase64: silence, speaker: 'you', startMs: 0, partial: false });
     alog(`warmup: Whisper engine warm in ${Date.now() - t0}ms`);
+    setWarmupStatus('Transcription ready', true);
   } catch (e) {
     alog(`warmup: failed (${e.message}) — engine will load on first use instead`);
+    setWarmupStatus('Transcription will load on first use', true);
   }
 }
 
@@ -1887,6 +2004,7 @@ function showProactiveBadge(text) {
 let clipboardDismissTimer;
 
 window.ghostmind.on('clipboard-change', ({ text }) => {
+  if (state.settings && state.settings.clipboardWatcher === false) return;
   const preview = document.getElementById('clipboard-preview');
   const toast   = document.getElementById('clipboard-toast');
   preview.textContent = text.slice(0, 80) + (text.length > 80 ? '…' : '');
