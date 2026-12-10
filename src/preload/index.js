@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('ghostmind', {
   triggerSnipe:   ()       => ipcRenderer.invoke('trigger-snipe'),
   captureFullScreen: ()    => ipcRenderer.invoke('capture-full-screen'),
   setChromeCollapsed: (c)  => ipcRenderer.send('set-chrome-collapsed', !!c),
+  setWindowOpacity: (v)    => ipcRenderer.send('set-window-opacity', v),
   getPermissions:  ()      => ipcRenderer.invoke('get-permissions'),
   openScreenSettings: ()  => ipcRenderer.invoke('open-screen-settings'),
 
@@ -77,6 +78,7 @@ contextBridge.exposeInMainWorld('ghostmind', {
       'sysaudio-pcm', 'sysaudio-status',
       'external-transcript', 'external-state',
       'ai-stream-chunk', 'ai-stream-done', 'ai-stream-error', 'update-status',
+      'click-through', 'panic-stop',
     ];
     if (allowed.includes(channel)) {
       ipcRenderer.on(channel, (_, data) => fn(data));

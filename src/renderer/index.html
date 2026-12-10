@@ -1289,6 +1289,15 @@ svg.icon { flex: none; vertical-align: -2px; }
 #status-popover #collapse-caret { margin: 0 2px; }
 body.collapsed #titlebar #tabbar { display: none !important; }
 
+
+/* v3.15 presence */
+#clickthrough-chip {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.4px;
+  color: var(--amber); border: 1px solid var(--amber); border-radius: 999px;
+  padding: 2px 8px; white-space: nowrap; flex: none;
+}
+body.click-through #titlebar { outline: 1px dashed var(--amber); outline-offset: -1px; }
+
 </style>
 </head>
 <body>
@@ -1339,6 +1348,7 @@ body.collapsed #titlebar #tabbar { display: none !important; }
       </div>
       <button id="home-listen-btn"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg><span>Listen</span></button>
       <span id="session-timer" style="display:none">00:00</span>
+      <span id="clickthrough-chip" style="display:none" title="Click-through is on — clicks land on the app underneath. Cmd+Shift+T turns it off.">click-through</span>
       <button class="tbtn danger" id="hide-btn" title="Hide (Ctrl+Shift+G)">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
       </button>
@@ -1673,6 +1683,12 @@ body.collapsed #titlebar #tabbar { display: none !important; }
           </div>
         </div>
         <div class="setting-row">
+          <div class="setting-row-inline">
+            <label>Fade when not hovered</label>
+            <div class="toggle" id="t-fade"></div>
+          </div>
+        </div>
+        <div class="setting-row">
           <label>Interface Theme</label>
           <select id="s-theme">
             <option value="obsidian">Obsidian — black / acid green</option>
@@ -1774,7 +1790,9 @@ body.collapsed #titlebar #tabbar { display: none !important; }
     <div class="wiz-card" style="max-width:340px;">
       <div class="wiz-title">Keyboard shortcuts</div>
       <div class="scuts">
-        <div><span>Show / hide Hush!</span><kbd>⌘⇧G</kbd></div>
+        <div><span>Show / focus / hide Hush!</span><kbd>⌘⇧G</kbd></div>
+        <div><span>Click-through on / off</span><kbd>⌘⇧T</kbd></div>
+        <div><span>Panic — hide, stop listening, clear clipboard</span><kbd>⌘⇧H</kbd></div>
         <div><span>Snipe a screen region</span><kbd>⌘⇧S</kbd></div>
         <div><span>Capture the full screen</span><kbd>⌘⇧F</kbd></div>
         <div><span>Ask — focus the input</span><kbd>⌘⇧A</kbd></div>
@@ -1784,7 +1802,7 @@ body.collapsed #titlebar #tabbar { display: none !important; }
         <div><span>Quit Hush!</span><kbd>⌃Q</kbd></div>
         <div><span>This sheet</span><kbd>?</kbd></div>
       </div>
-      <div style="font-size:11px;color:var(--muted2);margin-top:10px;">Show/hide and Snipe keys can be changed in Settings → Advanced → Hotkeys.</div>
+      <div style="font-size:11px;color:var(--muted2);margin-top:10px;">Show/focus/hide and Snipe keys can be changed in Settings → Advanced → Hotkeys. Click-through and Panic are fixed.</div>
       <button class="wiz-btn" id="shortcuts-close-btn">Done</button>
     </div>
   </div>

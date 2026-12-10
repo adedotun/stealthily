@@ -87,6 +87,7 @@ function withJobContext(system) {
 
 let mainWindow   = null;
 let isVisible    = true;
+let clickThrough = false;
 let watcherActive = false;
 let watcherTimeout = null;
 let captureInProgress = false;
@@ -147,6 +148,7 @@ function loadSettings() {
     promptCaching: true,
     theme: 'obsidian',
     opacity: 0.97,
+    fadeWhenIdle: false,
     position: 'bottom-right',
   };
 
@@ -555,6 +557,10 @@ function registerHotkeys() {
       if (!isVisible) showWindow();
       sendToRenderer('focus-input');
     }],
+    // v3.15 presence: click-through toggle + panic key (fixed bindings,
+    // listed in the shortcuts sheet).
+    ['CommandOrControl+Shift+T', () => toggleClickThrough()],
+    ['CommandOrControl+Shift+H', () => panicHide()],
   ];
 
   for (const [accel, handler] of bindings) {
@@ -566,9 +572,42 @@ function registerHotkeys() {
 
 function toggleVisibility() {
   const vis = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow.isVisible() : isVisible;
-  safeLog(`hotkey: toggle fired, judged visible=${vis}, flag=${isVisible}`);
-  if (vis) hideWindow();
-  else showWindow();
+  const focused = !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+  safeLog(`hotkey: toggle fired, judged visible=${vis}, focused=${focused}, flag=${isVisible}`);
+  // v3.15: hidden -> shown without stealing focus -> focused -> hidden.
+  // Summoning Hush! mid-sentence must not yank the keyboard away from
+  // the app the user is typing in; a second press takes focus.
+  if (!vis) showWindow({ focus: false });
+  else if (!focused) focusWindow();
+  else hideWindow();
+}
+
+function focusWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) { showWindow(); return; }
+  assertOverlayPresence();
+  try { app.focus(); } catch (_) {}
+  mainWindow.focus();
+  try { mainWindow.moveTop(); } catch (_) {}
+  safeLog('window: focused via hotkey cycle');
+}
+
+// v3.15: click-through — the window stays visible but every click lands
+// on the app underneath. Cmd+Shift+T again restores normal clicks.
+function toggleClickThrough() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  clickThrough = !clickThrough;
+  mainWindow.setIgnoreMouseEvents(clickThrough, { forward: true });
+  sendToRenderer('click-through', { on: clickThrough });
+  safeLog(`window: click-through ${clickThrough ? 'ON' : 'OFF'}`);
+}
+
+// v3.15: panic key — hide, stop listening, clear the clipboard, now.
+function panicHide() {
+  safeLog('window: panic key — hide + stop listening + clear clipboard');
+  try { clipboard.clear(); } catch (_) {}
+  lastClipboard = '';
+  sendToRenderer('panic-stop', {});
+  hideWindow();
 }
 
 // v3.11.1: re-asserted on every show — macOS can drop a window from a
@@ -588,17 +627,23 @@ function hideWindow() {
   safeLog(`window: hide() done, isVisible()=${mainWindow.isVisible()}`);
 }
 
-function showWindow() {
-  safeLog('window: show requested');
+function showWindow(opts = {}) {
+  const wantFocus = opts.focus !== false;
+  safeLog(`window: show requested (focus=${wantFocus})`);
   if (!mainWindow || mainWindow.isDestroyed()) {
     safeLog('window: recreating for show');
     createWindow();
   }
   assertOverlayPresence();
   if (mainWindow.isMinimized()) mainWindow.restore();
-  try { app.focus(); } catch (_) {}
-  mainWindow.show();
-  mainWindow.focus();
+  if (wantFocus) {
+    try { app.focus(); } catch (_) {}
+    mainWindow.show();
+    mainWindow.focus();
+  } else {
+    // v3.15: appear without activating — keyboard focus stays put.
+    mainWindow.showInactive();
+  }
   try { mainWindow.moveTop(); } catch (_) {}
   isVisible = true;
   safeLog(`window: show() done, isVisible()=${mainWindow.isVisible()}`);
@@ -951,6 +996,14 @@ ipcMain.handle('context-list', () => ctxStore().list());
 ipcMain.handle('context-save', (_, profile) => ctxStore().saveProfile(profile || {}));
 ipcMain.handle('context-delete', (_, id) => ctxStore().remove(id));
 ipcMain.handle('context-set-active', (_, id) => ctxStore().setActive(id || null));
+
+// v3.15: fade-when-not-hovered — renderer tracks hover + the setting,
+// main just applies the opacity (clamped so the window never vanishes).
+ipcMain.on('set-window-opacity', (_e, value) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const v = Math.min(1, Math.max(0.2, Number(value) || 0.97));
+  mainWindow.setOpacity(v);
+});
 
 ipcMain.handle('toggle-visibility', () => {
   toggleVisibility();

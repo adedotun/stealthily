@@ -824,6 +824,9 @@ function applySettings(s) {
   if (s.autoCollapse) document.getElementById('t-autocollapse').classList.add('on');
   else document.getElementById('t-autocollapse').classList.remove('on');
 
+  if (s.fadeWhenIdle) document.getElementById('t-fade').classList.add('on');
+  else document.getElementById('t-fade').classList.remove('on');
+
   // Device dropdowns are populated async by populateAudioDevices();
   // apply the saved picks once options exist.
   if (s.youDeviceId)  sid('s-you-device').value  = s.youDeviceId;
@@ -867,6 +870,7 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     deepThinking: document.getElementById('t-deepthinking').classList.contains('on'),
     codeOnlyMode: document.getElementById('t-codeonly').classList.contains('on'),
     autoCollapse: document.getElementById('t-autocollapse').classList.contains('on'),
+    fadeWhenIdle: document.getElementById('t-fade').classList.contains('on'),
   };
   await window.ghostmind.saveSettings(s);
   state.settings = s;
@@ -1613,8 +1617,13 @@ async function stopLocalCapture() {
   if (btn) { btn.innerHTML = GM_ICON_MIC + '<span>Start Transcription</span>'; btn.style.color = 'var(--acid)'; }
   syncHomeListen(false);
   setStatus('ready');
-  addMsg('system', '⏹ Local transcription stopped');
-  generatePostCall();
+  if (state._panicStop) {
+    // Panic key: no summary request, no chat noise — just stopped.
+    state._panicStop = false;
+  } else {
+    addMsg('system', '⏹ Local transcription stopped');
+    generatePostCall();
+  }
   pushAutoDraft();
 }
 
@@ -2136,6 +2145,33 @@ initStealthCursor();
       || wizOpen;
     if (!busy && panel === 'chat' && Date.now() - lastActivity > 90000) setCollapsed(true);
   }, 5000);
+})();
+
+// ─── v3.15 PRESENCE: click-through chip, fade on hover, panic stop ────
+window.ghostmind.on('click-through', ({ on }) => {
+  const chip = document.getElementById('clickthrough-chip');
+  if (chip) chip.style.display = on ? '' : 'none';
+  document.body.classList.toggle('click-through', !!on);
+});
+window.ghostmind.on('panic-stop', () => {
+  state.callCaptureWanted = false;
+  if (state.isMicRecording) { state.isMicRecording = false; state.dictationMode = false; }
+  if (state.isCapturing || state.localCapture) {
+    state._panicStop = true;
+    stopLocalCapture();
+  }
+});
+// Fade when not hovered (Settings → Window, default off): ghost back to
+// max(0.35, base - 0.45) when the pointer leaves, full base on return.
+(function () {
+  const base = () => (state.settings && state.settings.opacity) || 0.97;
+  const apply = (hovered) => {
+    if (!state.settings || !state.settings.fadeWhenIdle) return;
+    const v = hovered ? base() : Math.max(0.35, base() - 0.45);
+    try { window.ghostmind.setWindowOpacity(v); } catch (_) {}
+  };
+  document.documentElement.addEventListener('mouseenter', () => apply(true));
+  document.documentElement.addEventListener('mouseleave', () => apply(false));
 })();
 
 // ═══ v3.11 TRANSCRIPT REDESIGN ═══════════════════════════════════════
