@@ -811,6 +811,11 @@ function applySettings(s) {
   if (s.codeOnlyMode) document.getElementById('t-codeonly').classList.add('on');
   else document.getElementById('t-codeonly').classList.remove('on');
 
+  // Auto-collapse is opt-in (default off): the window stays open until
+  // the user collapses it with the collapse button.
+  if (s.autoCollapse) document.getElementById('t-autocollapse').classList.add('on');
+  else document.getElementById('t-autocollapse').classList.remove('on');
+
   // Device dropdowns are populated async by populateAudioDevices();
   // apply the saved picks once options exist.
   if (s.youDeviceId)  sid('s-you-device').value  = s.youDeviceId;
@@ -853,6 +858,7 @@ document.getElementById('save-settings-btn').addEventListener('click', async () 
     promptCaching: document.getElementById('t-promptcaching').classList.contains('on'),
     deepThinking: document.getElementById('t-deepthinking').classList.contains('on'),
     codeOnlyMode: document.getElementById('t-codeonly').classList.contains('on'),
+    autoCollapse: document.getElementById('t-autocollapse').classList.contains('on'),
   };
   await window.ghostmind.saveSettings(s);
   state.settings = s;
@@ -2085,7 +2091,8 @@ initStealthCursor();
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'N' || e.key === 'n')) { e.preventDefault(); startNewSession(); }
   });
-  // Auto-collapse: idle on the Chat tab for 90s -> bar + Ask only.
+  // Auto-collapse (opt-in, Settings > Window; default off): idle on the
+  // Chat tab for 90s -> bar + Ask only. The collapse button always works.
   let collapsed = false;
   let lastActivity = Date.now();
   function setCollapsed(c) {
@@ -2104,8 +2111,13 @@ initStealthCursor();
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', poke));
   window.ghostmind.on('snipe-captured', () => poke());
   window.ghostmind.on('external-transcript', () => { lastActivity = Date.now(); });
+  // Reading counts as activity: moving or scrolling over the window
+  // resets the idle clock (without force-expanding a collapsed bar).
+  document.addEventListener('mousemove', () => { lastActivity = Date.now(); });
+  document.addEventListener('wheel', () => { lastActivity = Date.now(); }, { passive: true });
   setInterval(() => {
     if (collapsed) return;
+    if (!state.settings?.autoCollapse) return;
     const panel = document.querySelector('.tab.active')?.dataset.panel;
     const wiz = document.getElementById('wizard');
     const wizOpen = wiz && getComputedStyle(wiz).display !== 'none' && wiz.classList.contains('open');
