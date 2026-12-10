@@ -23,6 +23,14 @@ const state = {
   lastSolvedQuestions: [],
 };
 
+// v3.15: one SVG icon set for app chrome (stroke currentColor). Static
+// markup in index.html uses the same paths; these cover JS-set labels.
+const GM_ICON_HEADPHONES = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg>';
+const GM_ICON_STOP = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+const GM_ICON_MIC = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+const GM_ICON_SHRINK = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5"/></svg>';
+const GM_ICON_EXPAND = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+
 // ─── INIT ─────────────────────────────────────────────────────────────────────
 function handleInit({ settings, sessions, permissions }) {
   state.settings = settings || {};
@@ -208,7 +216,7 @@ window.ghostmind.on('external-transcript', ({ line, partial, speaker }) => {
 window.ghostmind.on('external-state', ({ active }) => {
   const btn = document.getElementById('local-transcription-toggle-btn');
   if (btn && state.callCaptureWanted) {
-    btn.textContent = active ? '⏹ Stop Transcription' : '🎙 Start Transcription';
+    btn.innerHTML = GM_ICON_MIC + '<span>' + (active ? 'Stop Transcription' : 'Start Transcription') + '</span>';
     btn.style.color = active ? 'var(--amber)' : 'var(--acid)';
   }
   if (state.callCaptureWanted) syncHomeListen(active);
@@ -348,7 +356,7 @@ async function generatePostCall() {
 function syncHomeListen(active) {
   const b = document.getElementById('home-listen-btn');
   if (!b) return;
-  b.textContent = active ? '⏹ Stop Listening' : '🎧 Start Listening';
+  b.innerHTML = active ? GM_ICON_STOP + '<span>Stop</span>' : GM_ICON_HEADPHONES + '<span>Listen</span>';
   b.classList.toggle('listening', !!active);
   const call = document.getElementById('pill-call');
   if (call) {
@@ -536,9 +544,9 @@ function showSuggestChips() {
   if (!box) return;
   box.innerHTML = '';
   const chips = [
-    ['✍️ Draft my reply', 'Draft my reply to the caller'],
-    ['❓ Explain that', 'Explain what the caller just said, simply and briefly'],
-    ['📋 Summarize so far', 'Summarize the call so far'],
+    ['Draft my reply', 'Draft my reply to the caller'],
+    ['Explain that', 'Explain what the caller just said, simply and briefly'],
+    ['Summarize so far', 'Summarize the call so far'],
   ];
   for (const [label, prompt] of chips) {
     const b = document.createElement('button');
@@ -561,7 +569,7 @@ function hideSuggestChips() {
 document.getElementById('home-compact-btn')?.addEventListener('click', () => {
   const on = document.body.classList.toggle('compact');
   const btn = document.getElementById('home-compact-btn');
-  if (btn) btn.textContent = on ? '🗖 Expand' : '🗗 Compact';
+  if (btn) btn.innerHTML = (on ? GM_ICON_EXPAND : GM_ICON_SHRINK) + '<span>' + (on ? 'Expand' : 'Compact') + '</span>';
   if (on) document.getElementById('transcript-bar')?.classList.add('visible');
   try { window.ghostmind.resizeWindow(window.innerWidth, on ? 320 : 700); } catch (_) {}
 });
@@ -719,7 +727,7 @@ document.getElementById('wiz-sound-btn')?.addEventListener('click', async () => 
 });
 document.getElementById('wiz-finish-btn')?.addEventListener('click', () => {
   closeWizard();
-  addMsg('system', '✅ You are all set — tap 🎧 Start Listening whenever a call begins');
+  addMsg('system', 'You are all set — tap Listen whenever a call begins');
 });
 
 // ─── SETTINGS ─────────────────────────────────────────────────────────────────
@@ -1602,7 +1610,7 @@ async function stopLocalCapture() {
   if (badge) badge.classList.remove('visible', 'recording');
   document.getElementById('audio-waveform-big').style.display = 'none';
   const btn = document.getElementById('local-transcription-toggle-btn');
-  if (btn) { btn.textContent = '🎙 Start Transcription'; btn.style.color = 'var(--acid)'; }
+  if (btn) { btn.innerHTML = GM_ICON_MIC + '<span>Start Transcription</span>'; btn.style.color = 'var(--acid)'; }
   syncHomeListen(false);
   setStatus('ready');
   addMsg('system', '⏹ Local transcription stopped');
@@ -1716,13 +1724,13 @@ document.getElementById('local-transcription-toggle-btn')?.addEventListener('cli
     if (!state.isMicRecording) await stopLocalCapture();
     else {
       const btn = document.getElementById('local-transcription-toggle-btn');
-      if (btn) { btn.textContent = '🎙 Start Transcription'; btn.style.color = 'var(--acid)'; }
+      if (btn) { btn.innerHTML = GM_ICON_MIC + '<span>Start Transcription</span>'; btn.style.color = 'var(--acid)'; }
     }
   } else {
     state.callCaptureWanted = true;
     const ok = await ensureLocalCapture();
     const btn = document.getElementById('local-transcription-toggle-btn');
-    if (btn && ok) { btn.textContent = '⏹ Stop Transcription'; btn.style.color = 'var(--amber)'; }
+    if (btn && ok) { btn.innerHTML = GM_ICON_MIC + '<span>Stop Transcription</span>'; btn.style.color = 'var(--amber)'; }
     if (!ok) state.callCaptureWanted = false;
   }
 });
@@ -2008,13 +2016,13 @@ initStealthCursor();
     if (updDot) updDot.style.display = (st === 'available' || st === 'downloaded') ? '' : 'none';
     let note = '';
     updBtn.disabled = false;
-    if (st === 'checking') { updBtn.textContent = '⏳ Checking for updates…'; updBtn.disabled = true; }
-    else if (st === 'available') { updBtn.textContent = `⬆ Download update v${updState.version || ''}`; note = `Hush! v${updState.version || ''} is available.`; }
-    else if (st === 'downloading') { updBtn.textContent = `⬇ Downloading… ${updState.percent || 0}%`; updBtn.disabled = true; }
-    else if (st === 'downloaded') { updBtn.textContent = '🔁 Restart to update'; note = `v${updState.version || ''} is downloaded and ready — restarting applies it.`; }
+    if (st === 'checking') { updBtn.textContent = 'Checking for updates…'; updBtn.disabled = true; }
+    else if (st === 'available') { updBtn.textContent = `Download update v${updState.version || ''}`; note = `Hush! v${updState.version || ''} is available.`; }
+    else if (st === 'downloading') { updBtn.textContent = `Downloading… ${updState.percent || 0}%`; updBtn.disabled = true; }
+    else if (st === 'downloaded') { updBtn.textContent = 'Restart to update'; note = `v${updState.version || ''} is downloaded and ready — restarting applies it.`; }
     else if (st === 'uptodate') { updBtn.textContent = '✓ Up to date'; note = 'You are on the latest version.'; clearTimeout(updIdleTimer); updIdleTimer = setTimeout(() => renderUpdate({ status: 'idle' }), 5000); }
-    else if (st === 'error') { updBtn.textContent = '⚠ Update failed — get it manually'; note = (updState.message || 'Something went wrong.') + ' Click the button to open the download page.'; }
-    else { updBtn.textContent = '🔄 Check for updates'; }
+    else if (st === 'error') { updBtn.textContent = 'Update failed — get it manually'; note = (updState.message || 'Something went wrong.') + ' Click the button to open the download page.'; }
+    else { updBtn.textContent = 'Check for updates'; }
     if (updNote) { updNote.textContent = note; updNote.style.display = note ? '' : 'none'; }
     // v3.13.4: the same state, surfaced OUTSIDE the popover as a banner
     // under the titlebar — visible whenever an update exists.
@@ -2022,10 +2030,10 @@ initStealthCursor();
       const show = st === 'available' || st === 'downloading' || st === 'downloaded' || st === 'error';
       updBanner.style.display = show ? 'flex' : 'none';
       if (show) {
-        if (st === 'available') { updBannerText.textContent = `⬆ Hush! v${updState.version || ''} is available`; updBannerBtn.textContent = 'Download'; updBannerBtn.disabled = false; }
-        else if (st === 'downloading') { updBannerText.textContent = `⬇ Downloading update… ${updState.percent || 0}%`; updBannerBtn.textContent = 'Downloading…'; updBannerBtn.disabled = true; }
-        else if (st === 'downloaded') { updBannerText.textContent = `🔁 Hush! v${updState.version || ''} is ready to install`; updBannerBtn.textContent = 'Restart to update'; updBannerBtn.disabled = false; }
-        else { updBannerText.textContent = '⚠ The update did not complete'; updBannerBtn.textContent = 'Get it manually'; updBannerBtn.disabled = false; }
+        if (st === 'available') { updBannerText.textContent = `Hush! v${updState.version || ''} is available`; updBannerBtn.textContent = 'Download'; updBannerBtn.disabled = false; }
+        else if (st === 'downloading') { updBannerText.textContent = `Downloading update… ${updState.percent || 0}%`; updBannerBtn.textContent = 'Downloading…'; updBannerBtn.disabled = true; }
+        else if (st === 'downloaded') { updBannerText.textContent = `Hush! v${updState.version || ''} is ready to install`; updBannerBtn.textContent = 'Restart to update'; updBannerBtn.disabled = false; }
+        else { updBannerText.textContent = 'The update did not complete'; updBannerBtn.textContent = 'Get it manually'; updBannerBtn.disabled = false; }
       }
     }
   }
