@@ -1357,7 +1357,8 @@ body.collapsed #depth-row { display: none !important; }
 /* v3.15 one-bar fit: keep hide button on-screen with a context pill */
 #titlebar { gap: 6px; }
 #titlebar .tab { padding: 0 7px; font-size: 11px; }
-#context-pill { max-width: 104px; }
+#context-pill { max-width: 86px; }
+#new-session-btn { flex: none; }
 #home-listen-btn { padding: 6px 11px; }
 #status-popover #home-setup-btn, #status-popover #home-compact-btn {
   background: none; border: none; margin-left: 0; border-radius: 8px;
@@ -1413,6 +1414,7 @@ body.collapsed #depth-row { display: none !important; }
         <span id="status-text">OFFLINE</span>
         <span id="update-dot" title="Update available" style="display:none"></span>
       </div>
+      <button class="tbtn" id="new-session-btn" title="New session (clear context)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg></button>
       <button id="home-listen-btn"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg><span>Listen</span></button>
       <span id="session-timer" style="display:none">00:00</span>
       <span id="clickthrough-chip" style="display:none" title="Click-through is on — clicks land on the app underneath. Cmd+Shift+T turns it off.">click-through</span>
@@ -1434,7 +1436,6 @@ body.collapsed #depth-row { display: none !important; }
       <button class="pop-row" id="snipe-hotkey-btn" title="Snipe screen region (Ctrl+Shift+S)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg><span>Snipe region</span></button>
       <button class="pop-row" id="collapse-btn" title="Collapse to just the bar"><span id="collapse-caret"></span><span>Collapse</span></button>
       <button class="pop-row" id="shortcuts-btn" title="Keyboard shortcuts (?)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg><span>Keyboard shortcuts</span></button>
-      <button class="pop-row" id="new-session-btn" title="New session — clear this conversation so the AI forgets it and starts fresh (Cmd+Shift+N)"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg><span>New session</span></button>
       <div class="pop-row pop-model"><span>Model</span><select id="model-pill" title="Model — same setting as Settings → Model"></select></div>
       <button class="pop-row" id="home-setup-btn" title="Run the friendly setup again"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>Setup</span></button>
       <button class="pop-row" id="home-compact-btn" title="Shrink to just the Listen button and transcript"><svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5"/></svg><span>Compact</span></button>
