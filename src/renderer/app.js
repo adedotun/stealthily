@@ -29,6 +29,7 @@ const GM_ICON_HEADPHONES = '<svg class="icon" width="13" height="13" viewBox="0 
 const GM_ICON_STOP = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 const GM_ICON_MIC = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
 const GM_ICON_SHRINK = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5"/></svg>';
+const GM_ICON_REFRESH = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>';
 const GM_ICON_EXPAND = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────
@@ -2216,7 +2217,7 @@ initStealthCursor();
     else if (st === 'downloaded') { updBtn.textContent = 'Restart to update'; note = `v${updState.version || ''} is downloaded and ready — restarting applies it.`; }
     else if (st === 'uptodate') { updBtn.textContent = '✓ Up to date'; note = 'You are on the latest version.'; clearTimeout(updIdleTimer); updIdleTimer = setTimeout(() => renderUpdate({ status: 'idle' }), 5000); }
     else if (st === 'error') { updBtn.textContent = 'Update failed — get it manually'; note = (updState.message || 'Something went wrong.') + ' Click the button to open the download page.'; }
-    else { updBtn.textContent = 'Check for updates'; }
+    else { updBtn.innerHTML = GM_ICON_REFRESH + '<span>Check for updates</span>'; }
     if (updNote) { updNote.textContent = note; updNote.style.display = note ? '' : 'none'; }
     // v3.13.4: the same state, surfaced OUTSIDE the popover as a banner
     // under the titlebar — visible whenever an update exists.

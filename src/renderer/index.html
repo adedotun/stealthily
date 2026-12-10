@@ -1353,6 +1353,18 @@ body.collapsed #depth-row { display: none !important; }
 #warmup-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; animation: pillpulse 1.2s ease-in-out infinite; }
 #warmup-status.ready .dot { background: var(--acid); animation: none; }
 
+
+/* v3.15 one-bar fit: keep hide button on-screen with a context pill */
+#titlebar { gap: 6px; }
+#titlebar .tab { padding: 0 7px; font-size: 11px; }
+#context-pill { max-width: 104px; }
+#home-listen-btn { padding: 6px 11px; }
+#status-popover #home-setup-btn, #status-popover #home-compact-btn {
+  background: none; border: none; margin-left: 0; border-radius: 8px;
+  padding: 7px 9px; font-size: 12.5px; color: var(--text);
+}
+#status-popover #home-setup-btn:hover, #status-popover #home-compact-btn:hover { background: var(--bg3); }
+
 </style>
 </head>
 <body>

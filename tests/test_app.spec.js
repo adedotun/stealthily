@@ -45,9 +45,11 @@ test.describe('Hush! E2E Tests', () => {
     const title = await window.title();
     expect(title).toBe('Hush!');
 
-    // Verify logo and version are displayed
-    const logoName = window.locator('#logo-name');
-    await expect(logoName).toHaveText('Hush!');
+    // v3.15 one-bar top: logo mark only (wordmark removed), tabs live
+    // inside the titlebar, Listen button present.
+    await expect(window.locator('#logo-mark svg')).toBeVisible();
+    await expect(window.locator('#titlebar #tabbar .tab')).toHaveCount(5);
+    await expect(window.locator('#home-listen-btn')).toContainText('Listen');
 
     // (The old #logo-version element was removed in the v3.8 redesign;
     // version truth now lives in the diagnostics surface.)
