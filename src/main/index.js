@@ -226,6 +226,14 @@ function loadSettings() {
       }
       delete merged.keysEnc;
       if (merged.apiKey) merged.keys.anthropic = merged.apiKey;
+      // v3.15.1: a DeepSeek attempt left in Custom (no Base URL, or a
+      // DeepSeek URL) moves to the built-in DeepSeek preset, saved key
+      // carried over. Persisted once; later loads see provider
+      // 'deepseek' and skip this. No key material is logged.
+      if (aiProvider.migrateDeepSeekSettings(merged)) {
+        safeLog('Migrated Custom DeepSeek setup to the DeepSeek provider preset');
+        try { saveSettings(merged); } catch (_) {}
+      }
       // The legacy plaintext anthropicKey field is dropped for good.
       if (merged.anthropicKey) { delete merged.anthropicKey; try { saveSettings(merged); } catch (_) {} }
       // apiKey mirrors the ACTIVE provider's key, so every existing

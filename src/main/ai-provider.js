@@ -15,10 +15,12 @@ const PROVIDERS = {
   anthropic: { name: 'Claude (Anthropic)', def: 'claude-sonnet-5-5', small: 'claude-haiku-5-5', family: (id) => /^claude-/.test(id || '') },
   openai:    { name: 'OpenAI (GPT)',       def: 'gpt-5.1',          small: 'gpt-5-mini',      family: (id) => /^(gpt-|o[0-9]|chatgpt)/.test(id || '') },
   gemini:    { name: 'Google (Gemini)',    def: 'gemini-2.5-pro',   small: 'gemini-2.5-flash', family: (id) => /^gemini/.test(id || '') },
+  deepseek:  { name: 'DeepSeek',           def: 'deepseek-chat',    small: 'deepseek-chat',    family: (id) => /^deepseek-/.test(id || '') },
   custom:    { name: 'Custom endpoint',    def: '',                 small: '',                 family: () => true },
 };
 
 const OPENAI_BASE = 'https://api.openai.com/v1';
+const DEEPSEEK_BASE = 'https://api.deepseek.com';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 function activeProvider(settings) {
@@ -33,9 +35,51 @@ function providerKey(settings, p) {
   return '';
 }
 
-function baseUrl(settings) {
+function baseUrl(settings, p) {
+  // DeepSeek is a fixed preset: its endpoint never comes from the
+  // Custom Base URL field, so a stale value there can't hijack it.
+  if (p === 'deepseek') return DEEPSEEK_BASE;
   const b = ((settings && settings.baseUrl) || '').trim().replace(/\/+$/, '');
   return b || OPENAI_BASE;
+}
+
+// v3.15.1: DeepSeek became a built-in preset. Anyone who had tried to
+// wire it up through Custom — provider 'custom' with no Base URL saved
+// (the attempt that prompted this) or a DeepSeek URL — is moved to the
+// preset with their saved key carried over, so it just works. A Custom
+// setup pointing anywhere else is left completely untouched.
+// Mutates settings in place; returns true when it changed something.
+function migrateDeepSeekSettings(settings) {
+  if (!settings || settings.provider !== 'custom') return false;
+  const url = String(settings.baseUrl || '').trim();
+  if (url && !/deepseek/i.test(url)) return false;
+  settings.provider = 'deepseek';
+  settings.keys = (settings.keys && typeof settings.keys === 'object') ? settings.keys : {};
+  if (!settings.keys.deepseek && settings.keys.custom) {
+    settings.keys.deepseek = settings.keys.custom;
+  }
+  settings.models = (settings.models && typeof settings.models === 'object') ? settings.models : {};
+  if (!PROVIDERS.deepseek.family(settings.models.deepseek)) {
+    settings.models.deepseek = PROVIDERS.deepseek.def;
+  }
+  return true;
+}
+
+function hasImage(messages) {
+  for (const m of messages || []) {
+    for (const b of blocksOf(m.content)) {
+      if (b.type === 'image') return true;
+    }
+  }
+  return false;
+}
+
+// deepseek-chat is text-only: fail fast with a clear message instead of
+// sending image blocks the API will reject (or silently ignore).
+function rejectImagesForDeepSeek(p, messages) {
+  if (p === 'deepseek' && hasImage(messages)) {
+    throw new Error("DeepSeek can't read images — switch to Claude, GPT, or Gemini in Settings for snipe/screenshot answers.");
+  }
 }
 
 // The model a request should actually use: the requested one when it
@@ -155,12 +199,13 @@ async function readSSE(r, onJson) {
 async function chatComplete(settings, { messages, model, systemPrompt, maxTokens, signal }) {
   const p = activeProvider(settings);
   const key = requireKey(settings, p);
+  rejectImagesForDeepSeek(p, messages);
   const m = resolveModel(settings, model);
   const system = systemPrompt || settings.systemPrompt || '';
   const max = maxTokens || 2048;
 
-  if (p === 'openai' || p === 'custom') {
-    const r = await fetch(`${baseUrl(settings)}/chat/completions`, {
+  if (p === 'openai' || p === 'deepseek' || p === 'custom') {
+    const r = await fetch(`${baseUrl(settings, p)}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model: m, max_tokens: max, messages: toOpenAIMessages(messages, system) }),
@@ -195,13 +240,14 @@ async function chatComplete(settings, { messages, model, systemPrompt, maxTokens
 async function chatStream(settings, { messages, model, systemPrompt, maxTokens, signal }, onDelta) {
   const p = activeProvider(settings);
   const key = requireKey(settings, p);
+  rejectImagesForDeepSeek(p, messages);
   const m = resolveModel(settings, model);
   const system = systemPrompt || settings.systemPrompt || '';
   const max = maxTokens || 2048;
   let full = '';
 
-  if (p === 'openai' || p === 'custom') {
-    const r = await fetch(`${baseUrl(settings)}/chat/completions`, {
+  if (p === 'openai' || p === 'deepseek' || p === 'custom') {
+    const r = await fetch(`${baseUrl(settings, p)}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model: m, max_tokens: max, stream: true, messages: toOpenAIMessages(messages, system) }),
@@ -242,8 +288,8 @@ async function check(settings) {
   const model = resolveModel(settings, null);
   const started = Date.now();
   try {
-    if (p === 'openai' || p === 'custom') {
-      const r = await fetch(`${baseUrl(settings)}/chat/completions`, {
+    if (p === 'openai' || p === 'deepseek' || p === 'custom') {
+      const r = await fetch(`${baseUrl(settings, p)}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
@@ -273,16 +319,16 @@ async function listModels(settings) {
   const p = activeProvider(settings);
   const key = providerKey(settings, p);
   try {
-    if (p === 'openai' || p === 'custom') {
-      if (!key && p === 'openai') return null;
-      const r = await fetch(`${baseUrl(settings)}/models`, {
+    if (p === 'openai' || p === 'deepseek' || p === 'custom') {
+      if (!key && p !== 'custom') return null;
+      const r = await fetch(`${baseUrl(settings, p)}/models`, {
         headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       });
       if (!r.ok) return null;
       const j = await r.json();
       const ids = (j.data || []).map((x) => x && x.id).filter(Boolean);
       const chat = ids.filter((id) => !/embedding|whisper|tts|dall|image|audio|realtime|moderation|transcribe|sora/i.test(id));
-      const list = (p === 'openai' ? chat.filter((id) => PROVIDERS.openai.family(id)) : chat);
+      const list = (p === 'custom' ? chat : chat.filter((id) => PROVIDERS[p].family(id))); 
       return list.length ? list.slice(0, 40).map((id) => ({ id, name: id })) : null;
     }
     if (p === 'gemini') {
@@ -302,4 +348,4 @@ async function listModels(settings) {
   return null;
 }
 
-module.exports = { PROVIDERS, activeProvider, providerKey, resolveModel, chatComplete, chatStream, check, listModels, toOpenAIMessages, toGeminiBody };
+module.exports = { PROVIDERS, DEEPSEEK_BASE, activeProvider, providerKey, resolveModel, migrateDeepSeekSettings, chatComplete, chatStream, check, listModels, toOpenAIMessages, toGeminiBody };
