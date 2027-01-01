@@ -12,12 +12,17 @@
 // index.js, untouched, with its prompt-caching / thinking handling.
 
 const PROVIDERS = {
-  anthropic: { name: 'Claude (Anthropic)', def: 'claude-sonnet-5-5', small: 'claude-haiku-5-5', family: (id) => /^claude-/.test(id || '') },
-  openai:    { name: 'OpenAI (GPT)',       def: 'gpt-5.1',          small: 'gpt-5-mini',      family: (id) => /^(gpt-|o[0-9]|chatgpt)/.test(id || '') },
-  gemini:    { name: 'Google (Gemini)',    def: 'gemini-2.5-pro',   small: 'gemini-2.5-flash', family: (id) => /^gemini/.test(id || '') },
-  deepseek:  { name: 'DeepSeek',           def: 'deepseek-chat',    small: 'deepseek-chat',    family: (id) => /^deepseek-/.test(id || '') },
-  custom:    { name: 'Custom endpoint',    def: '',                 small: '',                 family: () => true },
+  anthropic: { name: 'Claude (Anthropic)', short: 'Claude',   vision: true,  def: 'claude-sonnet-5-5', small: 'claude-haiku-5-5', family: (id) => /^claude-/.test(id || '') },
+  openai:    { name: 'OpenAI (GPT)',       short: 'GPT',      vision: true,  def: 'gpt-5.1',          small: 'gpt-5-mini',      family: (id) => /^(gpt-|o[0-9]|chatgpt)/.test(id || '') },
+  gemini:    { name: 'Google (Gemini)',    short: 'Gemini',   vision: true,  def: 'gemini-2.5-pro',   small: 'gemini-2.5-flash', family: (id) => /^gemini/.test(id || '') },
+  deepseek:  { name: 'DeepSeek',           short: 'DeepSeek', vision: false, def: 'deepseek-chat',    small: 'deepseek-chat',    family: (id) => /^deepseek-/.test(id || '') },
+  // Custom vision is unknown (user endpoints may support images), so it
+  // is never rerouted: requests go to the endpoint exactly as configured.
+  custom:    { name: 'Custom endpoint',    short: 'Custom',   def: '',                 small: '',                 family: () => true },
 };
+
+// Screenshot auto-routing preference when the active provider is text-only.
+const VISION_ORDER = ['anthropic', 'openai', 'gemini'];
 
 const OPENAI_BASE = 'https://api.openai.com/v1';
 const DEEPSEEK_BASE = 'https://api.deepseek.com';
@@ -74,26 +79,69 @@ function hasImage(messages) {
   return false;
 }
 
-// deepseek-chat is text-only: fail fast with a clear message instead of
-// sending image blocks the API will reject (or silently ignore).
+// deepseek-chat is text-only. Normally index.js reroutes image requests
+// before they reach here (routeForRequest below); this guard is the
+// last-resort fallback so image blocks are never sent to an API that
+// will reject or silently ignore them.
 function rejectImagesForDeepSeek(p, messages) {
   if (p === 'deepseek' && hasImage(messages)) {
-    throw new Error("DeepSeek can't read images — switch to Claude, GPT, or Gemini in Settings for snipe/screenshot answers.");
+    throw new Error("DeepSeek can't read images and no Claude/GPT/Gemini key is saved — add one in Settings for screenshot answers.");
   }
+}
+
+// v3.15.2 screenshot auto-routing: when the active provider cannot read
+// images (DeepSeek) and the request carries one, that single request
+// goes to the first vision provider with a saved key. Text requests and
+// vision-capable/custom providers are never rerouted, and the saved
+// active-provider setting does not change. Throws the fallback error
+// when no vision key exists. Returns { provider, rerouted, from }.
+// The saved key for a vision provider. Anthropic needs care:
+// settings.apiKey mirrors the ACTIVE provider's key (loadSettings), so
+// providerKey's legacy apiKey fallback would mistake e.g. a DeepSeek
+// key for a Claude key. Only trust apiKey as Anthropic's when Anthropic
+// is the active provider; otherwise keys.anthropic is the truth.
+function visionKey(settings, v) {
+  if (v === 'anthropic') {
+    const k = settings && settings.keys && settings.keys.anthropic;
+    if (k) return k;
+    return activeProvider(settings) === 'anthropic' ? ((settings && settings.apiKey) || '') : '';
+  }
+  return providerKey(settings, v);
+}
+
+function routeForRequest(settings, messages) {
+  const p = activeProvider(settings);
+  if (PROVIDERS[p].vision !== false || !hasImage(messages)) {
+    return { provider: p, rerouted: false, from: p };
+  }
+  for (const v of VISION_ORDER) {
+    if (visionKey(settings, v)) return { provider: v, rerouted: true, from: p };
+  }
+  throw new Error("DeepSeek can't read images and no Claude/GPT/Gemini key is saved — add one in Settings for screenshot answers.");
+}
+
+// Transparency note appended to a rerouted answer (markdown italics,
+// same convention as the renderer's _(stopped)_ marker).
+function imageRouteNote(route) {
+  if (!route || !route.rerouted) return '';
+  return `\n\n_Image answered by ${PROVIDERS[route.provider].short} — ${PROVIDERS[route.from].short} is text-only._`;
 }
 
 // The model a request should actually use: the requested one when it
 // belongs to the active provider's family, else the user's saved pick
 // for that provider, else the provider default. This makes stale Claude
 // model ids in old call sites harmless after a provider switch.
-function resolveModel(settings, requested) {
-  const p = activeProvider(settings);
+function resolveModelFor(settings, p, requested) {
   const meta = PROVIDERS[p];
   if (requested && meta.family(requested)) return requested;
   const saved = settings && settings.models && settings.models[p];
   if (saved && meta.family(saved)) return saved;
   if (p === 'anthropic' && settings && settings.model && meta.family(settings.model)) return settings.model;
   return meta.def || requested || '';
+}
+
+function resolveModel(settings, requested) {
+  return resolveModelFor(settings, activeProvider(settings), requested);
 }
 
 function requireKey(settings, p) {
@@ -348,4 +396,4 @@ async function listModels(settings) {
   return null;
 }
 
-module.exports = { PROVIDERS, DEEPSEEK_BASE, activeProvider, providerKey, resolveModel, migrateDeepSeekSettings, chatComplete, chatStream, check, listModels, toOpenAIMessages, toGeminiBody };
+module.exports = { PROVIDERS, DEEPSEEK_BASE, VISION_ORDER, activeProvider, providerKey, resolveModel, resolveModelFor, hasImage, visionKey, routeForRequest, imageRouteNote, migrateDeepSeekSettings, chatComplete, chatStream, check, listModels, toOpenAIMessages, toGeminiBody };
