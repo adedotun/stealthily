@@ -426,15 +426,24 @@ async function populateModels() {
   if (!sel) return;
   try {
     let models = await window.ghostmind.listModels();
+    const meta = GM_PROVIDERS[gmProvider()] || GM_PROVIDERS.anthropic;
+    // The live list is read from saved settings, so right after a
+    // provider switch (before Save) it can still describe the previous
+    // provider. If none of it matches this provider's family, ignore it.
+    if (models && models.length && meta.family && !models.some(m => meta.family.test(m.id))) models = null;
     if (!models || !models.length) {
       // No live list (no key yet / offline): fall back to the active
       // provider's built-in defaults so the picker is never stale.
-      const meta = GM_PROVIDERS[gmProvider()] || GM_PROVIDERS.anthropic;
       const fb = [];
-      if (meta.def) fb.push({ id: meta.def, name: meta.def });
-      if (meta.small && meta.small !== meta.def) fb.push({ id: meta.small, name: meta.small });
+      if (meta.models) for (const id of meta.models) fb.push({ id, name: id });
+      if (meta.def && !fb.some(m => m.id === meta.def)) fb.push({ id: meta.def, name: meta.def });
+      if (meta.small && meta.small !== meta.def && !fb.some(m => m.id === meta.small)) fb.push({ id: meta.small, name: meta.small });
       if (!fb.length) return;
       models = fb;
+    } else if (meta.models) {
+      // Presets with a known static list (DeepSeek) always offer it,
+      // even if the live list came back partial.
+      for (const id of meta.models) if (!models.some(m => m.id === id)) models.push({ id, name: id });
     }
     const current = gmModelFor(gmProvider()) || sel.value;
     sel.innerHTML = '';
@@ -739,9 +748,10 @@ function applyTheme(name) {
 
 // ─── v3.12 PROVIDERS + NEW SESSION ────────────────────────────────────────────
 const GM_PROVIDERS = {
-  anthropic: { small: 'claude-haiku-5-5', def: 'claude-sonnet-5-5', keyLabel: 'Anthropic API Key', ph: 'sk-ant-api03-...' },
-  openai:    { small: 'gpt-5-mini',       def: 'gpt-5.1',          keyLabel: 'OpenAI API Key',    ph: 'sk-...' },
-  gemini:    { small: 'gemini-2.5-flash', def: 'gemini-2.5-pro',   keyLabel: 'Google AI API Key', ph: 'AIza...' },
+  anthropic: { small: 'claude-haiku-5-5', def: 'claude-sonnet-5-5', keyLabel: 'Anthropic API Key', family: /^claude-/,  ph: 'sk-ant-api03-...' },
+  openai:    { small: 'gpt-5-mini',       def: 'gpt-5.1',          keyLabel: 'OpenAI API Key',    ph: 'sk-...',  family: /^(gpt-|o[0-9]|chatgpt)/ },
+  gemini:    { small: 'gemini-2.5-flash', def: 'gemini-2.5-pro',   keyLabel: 'Google AI API Key', ph: 'AIza...', family: /^gemini/ },
+  deepseek:  { small: 'deepseek-chat',    def: 'deepseek-chat',    keyLabel: 'DeepSeek API Key',  ph: 'sk-...',  family: /^deepseek-/, models: ['deepseek-chat', 'deepseek-reasoner'] },
   custom:    { small: '',                 def: '',                 keyLabel: 'API Key (optional for local servers)', ph: 'sk-... (blank for Ollama)' },
 };
 function gmProvider() { return (state.settings && state.settings.provider) || 'anthropic'; }
@@ -757,7 +767,13 @@ function gmKeyFor(p) {
 function gmModelFor(p) {
   const s = state.settings || {};
   if (p === 'anthropic') return s.model || GM_PROVIDERS.anthropic.def;
-  return (s.models && s.models[p]) || (GM_PROVIDERS[p] && GM_PROVIDERS[p].def) || '';
+  const meta = GM_PROVIDERS[p];
+  const saved = s.models && s.models[p];
+  // A saved id from another provider's family (e.g. a Claude id left
+  // under DeepSeek) falls back to the provider default, mirroring
+  // resolveModel in the main process.
+  if (saved && (!meta || !meta.family || meta.family.test(saved))) return saved;
+  return (meta && meta.def) || saved || '';
 }
 function gmSyncProviderUI(s) {
   s = s || state.settings || {};
