@@ -1108,14 +1108,37 @@ ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, max
   const system = applyDepth
     ? withAnswerDepth(withJobContext(systemPrompt || settings.systemPrompt || ''), settings)
     : withJobContext(systemPrompt || settings.systemPrompt || '');
-  if (aiProvider.activeProvider(settings) !== 'anthropic') {
-    return await aiProvider.chatComplete(settings, { messages, model, systemPrompt: system, maxTokens });
+  // v3.15.2: a text-only active provider (DeepSeek) + image request
+  // auto-routes this one request to a vision provider with a saved key.
+  const route = aiProvider.routeForRequest(settings, messages);
+  const routeNote = aiProvider.imageRouteNote(route);
+  if (route.rerouted) safeLog(`Image request auto-routed ${route.from} -> ${route.provider}`);
+  if (route.provider !== 'anthropic') {
+    const routedSettings = route.rerouted ? { ...settings, provider: route.provider } : settings;
+    const result = await aiProvider.chatComplete(routedSettings, { messages, model: route.rerouted ? null : model, systemPrompt: system, maxTokens });
+    if (routeNote && Array.isArray(result.content)) {
+      const textBlock = result.content.find(b => b && b.type === 'text');
+      if (textBlock) textBlock.text = (textBlock.text || '') + routeNote;
+      else result.content.push({ type: 'text', text: routeNote.trim() });
+    }
+    return result;
   }
-  if (!settings.apiKey) {
+  const anthropicKey = aiProvider.visionKey(settings, 'anthropic');
+  if (!anthropicKey) {
     throw new Error('Anthropic API key is not configured in Settings.');
   }
 
-  const requestModel = model || settings.model || 'claude-sonnet-5-5';
+  const requestModel = route.rerouted
+    ? aiProvider.resolveModelFor(settings, 'anthropic', null)
+    : (model || settings.model || 'claude-sonnet-5-5');
+  const withRouteNote = (j) => {
+    if (routeNote && Array.isArray(j?.content)) {
+      const textBlock = j.content.find(b => b && b.type === 'text');
+      if (textBlock) textBlock.text = (textBlock.text || '') + routeNote;
+      else j.content.push({ type: 'text', text: routeNote.trim() });
+    }
+    return j;
+  };
   const max_tokens = maxTokens || 2048;
 
   const isPromptCachingEnabled = settings.promptCaching !== false && requestModel.startsWith('claude-');
@@ -1158,7 +1181,7 @@ ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, max
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': settings.apiKey,
+        'x-api-key': anthropicKey,
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(requestBody),
@@ -1195,20 +1218,20 @@ ipcMain.handle('send-ai-request', async (_, { messages, model, systemPrompt, max
       safeLog('No text block in response — retrying with max_tokens', requestBody.max_tokens);
       result = await doRequest(requestModel);
     }
-    return result;
+    return withRouteNote(result);
   } catch (e) {
     if (e.status === 400 && requestBody.thinking && /thinking/i.test(e.message || '')) {
       // This model rejects our thinking value — drop the parameter and
       // let the model use its default thinking behaviour.
       safeLog('Thinking parameter rejected — retrying without it');
       delete requestBody.thinking;
-      return await doRequest(requestModel);
+      return withRouteNote(await doRequest(requestModel));
     }
     // A retired model ID (Anthropic answers 404) must never brick the
     // app — fall back once to the current default model.
     if (e.status === 404 && requestModel !== 'claude-sonnet-5-5') {
       safeLog(`Model "${requestModel}" not found — retrying with claude-sonnet-5-5`);
-      return await doRequest('claude-sonnet-5-5');
+      return withRouteNote(await doRequest('claude-sonnet-5-5'));
     }
     throw e;
   }
@@ -1230,22 +1253,31 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
   const systemWithContext = applyDepth
     ? withAnswerDepth(withJobContext(systemPrompt || settings.systemPrompt || ''), settings)
     : withJobContext(systemPrompt || settings.systemPrompt || '');
-  if (aiProvider.activeProvider(settings) !== 'anthropic') {
+  // v3.15.2: screenshot auto-routing (see send-ai-request).
+  const route = aiProvider.routeForRequest(settings, messages);
+  const routeNote = aiProvider.imageRouteNote(route);
+  if (route.rerouted) safeLog(`Image request auto-routed ${route.from} -> ${route.provider}`);
+  if (route.provider !== 'anthropic') {
+    const routedSettings = route.rerouted ? { ...settings, provider: route.provider } : settings;
     let partial = '';
     try {
-      const full = await aiProvider.chatStream(settings, { messages, model, systemPrompt: systemWithContext, maxTokens, signal: controller.signal }, (text) => { partial += text; send('ai-stream-chunk', { requestId, text }); });
-      send('ai-stream-done', { requestId, text: full });
+      const full = await aiProvider.chatStream(routedSettings, { messages, model: route.rerouted ? null : model, systemPrompt: systemWithContext, maxTokens, signal: controller.signal }, (text) => { partial += text; send('ai-stream-chunk', { requestId, text }); });
+      if (routeNote) send('ai-stream-chunk', { requestId, text: routeNote });
+      send('ai-stream-done', { requestId, text: full + routeNote });
     } catch (e) {
       if (controller.signal.aborted) send('ai-stream-done', { requestId, text: partial, stopped: true });
       else send('ai-stream-error', { requestId, message: e.message });
     } finally { finishStream(); }
     return;
   }
-  if (!settings.apiKey) {
+  const anthropicKey = aiProvider.visionKey(settings, 'anthropic');
+  if (!anthropicKey) {
     throw new Error('Anthropic API key is not configured in Settings.');
   }
 
-  const requestModel = model || settings.model || 'claude-sonnet-5-5';
+  const requestModel = route.rerouted
+    ? aiProvider.resolveModelFor(settings, 'anthropic', null)
+    : (model || settings.model || 'claude-sonnet-5-5');
   const system = systemWithContext;
   const caching = settings.promptCaching !== false && requestModel.startsWith('claude-');
   let systemBody = system;
@@ -1263,7 +1295,7 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': settings.apiKey,
+        'x-api-key': anthropicKey,
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(requestBody),
@@ -1307,6 +1339,11 @@ ipcMain.handle('send-ai-request-stream', async (event, { requestId, messages, mo
           }
         } catch (_) {}
       }
+    }
+    if (routeNote) {
+      full += routeNote;
+      const notePayload = { requestId, text: routeNote };
+      send('ai-stream-chunk', notePayload);
     }
     return full;
   };
